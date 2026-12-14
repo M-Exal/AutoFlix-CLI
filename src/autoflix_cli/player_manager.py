@@ -178,6 +178,7 @@ PLAYERS: Dict[str, Dict[str, str]] = {
     "mpv": {"display": "mpv"},
     "vlc": {"display": "vlc"},
     "browser": {"display": "browser"},
+    "download": {"display": "download (ffmpeg)"},
     "manual": {"display": "manual"},
 }
 
@@ -220,7 +221,7 @@ def get_all_players():
 
 def list_playback_players() -> list:
     """Player codes offered at playback time (builtins + customs)."""
-    return ["mpv", "vlc", "browser", *tracker.get_custom_players().keys()]
+    return ["mpv", "vlc", "browser", "download", *tracker.get_custom_players().keys()]
 
 
 def get_player_modes(player_code: str) -> tuple:
@@ -340,6 +341,8 @@ def _get_player_executable(player_code: str) -> str | None:
         return shutil.which(binary)
     if player_code == "vlc":
         return get_vlc_path()
+    if player_code == "download":
+        return shutil.which("ffmpeg")
     return shutil.which(player_code)
 
 
@@ -897,6 +900,76 @@ def _play_custom_via_proxy(
     return False
 
 
+# Characters forbidden in file names on macOS, Linux or Windows.
+_FILENAME_UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def download_path(title: str) -> str:
+    """Destination of a download: ``<download dir>/<clean title>.mp4``."""
+    folder = os.path.expanduser(tracker.get_download_dir())
+    name = re.sub(r"\s+", " ", _FILENAME_UNSAFE.sub("", title)).strip(" .")
+    return os.path.join(folder, f"{name or 'AutoFlix Stream'}.mp4")
+
+
+def _download_via_proxy(
+    stream_url: str,
+    headers: dict,
+    player_config: dict,
+    referer: str,
+    domain: str,
+    is_mp4: bool,
+    player_executable: str,
+    title: str,
+) -> bool:
+    """Save the stream to an .mp4 with ffmpeg, always through the proxy.
+
+    The upstream hosts answer 403 without the headers the proxy injects, so
+    the raw stream URL is never handed to ffmpeg.
+    """
+    output = download_path(title)
+    if os.path.exists(output):
+        print_warning(f"Already downloaded, skipping: {output}")
+        return True
+    os.makedirs(os.path.dirname(output), exist_ok=True)
+
+    proxy_headers = _build_upstream_headers(headers, referer, player_config, domain)
+    local_stream_url = _build_proxy_url(
+        stream_url, proxy_headers, player_config, is_mp4
+    )
+    if local_stream_url is None:
+        print_error("Proxy server not initialized.")
+        return False
+
+    print_info(f"Downloading to [cyan]{output}[/cyan]...")
+    cmd = [
+        player_executable,
+        "-y",
+        "-nostdin",  # keep ffmpeg from eating the menu's keystrokes
+        "-loglevel", "warning",
+        "-stats",
+        "-i", local_stream_url,
+        "-c", "copy",
+        output,
+    ]
+    ok = False
+    try:
+        subprocess.run(cmd, check=True)
+        ok = True
+    except Exception as e:
+        print_error(f"Download failed: {e}")
+    finally:
+        # Never leave a partial file behind (Ctrl-C included): it would be
+        # skipped as already downloaded next time.
+        if not ok:
+            try:
+                os.remove(output)
+            except OSError:
+                pass
+    if ok:
+        print_success(f"Download completed: {output}")
+    return ok
+
+
 def _launch_player(
     stream_url: str,
     headers: dict,
@@ -920,6 +993,18 @@ def _launch_player(
             domain,
             is_mp4,
             subtitle_path,
+        )
+
+    if player_code == "download":
+        return _download_via_proxy(
+            stream_url,
+            headers,
+            player_config,
+            referer,
+            domain,
+            is_mp4,
+            _get_player_executable(player_code),
+            title,
         )
 
     if is_custom_player(player_code):
@@ -1051,6 +1136,7 @@ def play_video(
     is_direct: bool = False,
     is_mp4: bool = False,
     resolved=None,
+    player_code: str = None,
 ) -> bool:
     """
     Attempt to play a video with the chosen player.
@@ -1067,6 +1153,8 @@ def play_video(
         resolved: Optional already-probed ResolvedSource (auto source picker).
             When given, its stream URL, embed config and subtitle are used
             as is instead of resolving the embed a second time.
+        player_code: Optional player forcing this one over the saved
+            preference (batch downloads).
 
     Returns:
         True if playback succeeded, False otherwise
@@ -1132,7 +1220,7 @@ def play_video(
 
         force_manual_mode = False
         while True:  # Loop to allow retrying with another player
-            player_pref = tracker.get_player()
+            player_pref = player_code or tracker.get_player()
             if force_manual_mode or not player_pref or player_pref == "manual":
                 players = [*list_playback_players(), "← Back"]
                 player_labels = [get_player_display(p, p) for p in players]
@@ -1158,6 +1246,8 @@ def play_video(
             if player_name != "browser" and _get_player_executable(player_name) is None:
                 if player_name == "vlc":
                     print_error("VLC not found. Please install it or add it to your PATH.")
+                elif player_name == "download":
+                    print_error("ffmpeg not found. Please install it or add it to your PATH.")
                 elif is_custom_player(player_name):
                     print_error(
                         f"Custom player '{get_player_display(player_name, player_name)}' not found. Check its command in Settings."
@@ -1197,6 +1287,10 @@ def play_video(
 
             if result:
                 return True
+            # A failed download hands back to the caller, which moves on to
+            # the next source (or the next episode in a batch).
+            if player_name == "download":
+                return False
 
             # Playback failed: ask what to do next.
             retry = select_from_list(

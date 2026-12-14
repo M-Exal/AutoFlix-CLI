@@ -363,6 +363,8 @@ def _run():
                 ask_subs_display = "ON" if ask_subs else "OFF"
                 anime_pref = tracker.get_anime_lang_pref()
                 anime_pref_display = _ANIME_PREF_DISPLAY.get(anime_pref, anime_pref)
+                download_dir_opt = f"Download folder ({tracker.get_download_dir()})"
+                library_dir_opt = f"Library folder ({tracker.get_library_dir() or 'off'})"
 
                 opts = [
                     f"Update AniList Token ({'Set' if token else 'Not Set'})",
@@ -377,6 +379,8 @@ def _run():
                 if dev_mode:
                     opts.append("Test embed URL (dev)")
                     opts.append("Test playback modes (dev)")
+                opts.append(download_dir_opt)
+                opts.append(library_dir_opt)
                 opts.append("ℹ About")
                 opts.append("Back")
 
@@ -464,6 +468,29 @@ def _run():
                     handle_dev_scraper_test()
                 elif dev_mode and s_choice == 9:
                     handle_dev_playback_mode_test()
+
+                elif s_choice == opts.index(download_dir_opt):
+                    new_dir = get_user_input(
+                        "Download folder", default=tracker.get_download_dir()
+                    )
+                    if new_dir:
+                        tracker.set_download_dir(new_dir.strip())
+                        print_success(f"Download folder: {tracker.get_download_dir()}")
+                        pause()
+
+                elif s_choice == opts.index(library_dir_opt):
+                    new_dir = get_user_input(
+                        "Library folder, e.g. /Volumes/medias/Series ('off' to disable)",
+                        default=tracker.get_library_dir() or "off",
+                    )
+                    if new_dir:
+                        tracker.set_library_dir(
+                            "" if new_dir.strip().lower() == "off" else new_dir.strip()
+                        )
+                        print_success(
+                            f"Library folder: {tracker.get_library_dir() or 'off'}"
+                        )
+                        pause()
 
                 elif s_choice == opts.index("ℹ About"):
                     _handle_about()

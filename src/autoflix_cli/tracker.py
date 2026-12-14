@@ -231,6 +231,25 @@ class ProgressTracker:
         self.data["auto_source"] = bool(enabled)
         self._save_data()
 
+    def get_download_dir(self) -> str:
+        """Folder used by the "download" player (``~`` not expanded)."""
+        return self.data.get("download_dir") or "~/Downloads/AutoFlix"
+
+    def set_download_dir(self, path: str):
+        self.data["download_dir"] = path
+        self._save_data()
+
+    def get_library_dir(self) -> str:
+        """Media library (e.g. a mounted Samba share) downloads are moved to.
+
+        Empty means disabled: downloads stay in the download folder.
+        """
+        return self.data.get("library_dir") or ""
+
+    def set_library_dir(self, path: str):
+        self.data["library_dir"] = path
+        self._save_data()
+
     # --- Anime Language Preference ---
 
     def get_anime_lang_pref(self) -> str:

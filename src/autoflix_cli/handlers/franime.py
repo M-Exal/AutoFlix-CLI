@@ -13,7 +13,7 @@ from ..scraping.utils import NoEpisodesFoundError
 from ..tracker import tracker
 from .anilist_update import _update_anilist_progress
 from .language_pref import select_language as _select_language
-from .playback import play_episode_flow
+from .playback import ask_download_range, download_episodes, play_episode_flow
 
 
 def _resolve_episode_players(series_id, season_index, selected_episode, lang):
@@ -110,6 +110,21 @@ def open_result(selection):
     ep_options = [e.title for e in episodes] + ["← Back"]
     ep_idx = select_from_list(ep_options, "📺 Select Episode:")
     if ep_idx == len(episodes):
+        return
+
+    if tracker.get_player() == "download":
+        batch = ask_download_range(episodes, ep_idx)
+        if batch:
+            download_episodes(
+                series_title=series.title,
+                season_title=season.title,
+                episodes=batch,
+                resolve_players=lambda episode: franime.resolve_players(
+                    series.url, season_index, episode, selected_lang
+                ),
+                headers={"Referer": franime.website_origin + "/"},
+            )
+            pause()
         return
 
     while True:

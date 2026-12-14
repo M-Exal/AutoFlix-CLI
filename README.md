@@ -15,6 +15,7 @@
   - **French (VF & VOSTFR):** Reliable sources like **Coflix**, **French-Stream**, **Movix**, **Anime‑Sama**, **VoirAnime**, and **FRAnime**.
   - **English & Global:** A huge variety of sources (VidSrc, etc.) providing access to almost any movie or series.
 - ⛩️ **Anime:** Latest episodes from dedicated providers.
+- 📥 **Episode downloads:** Save one episode or a whole range as `.mp4` (ffmpeg), named for Jellyfin/Plex and optionally moved to your media library.
 - 🚫 **No ads, no trackers.**
 - ⚡ **Lightweight and fast.**
 
@@ -54,6 +55,26 @@ autoflix
 
 > **Flags are also supported** for non-interactive use:
 > `autoflix --search "title"`, `--url`, `--extract`... See [docs/CLI.md](docs/CLI.md).
+
+## 📥 Downloading episodes
+
+Requires **ffmpeg** in your `PATH`. Downloads always go through the local proxy, which adds the headers the hosts require (they answer 403 without them).
+
+1. **⚙ Settings** → **Choose default Player** → **download (ffmpeg)**.
+2. Optional: **Download folder** (default `~/Downloads/AutoFlix`) and **Library folder** (e.g. a mounted Samba share such as `/Volumes/medias/Series`, `off` to disable).
+3. On **Anime-Sama**, **VoirAnime** or **FRAnime**, pick the first episode, then the last one in **📥 Download up to episode** (pick the same one for a single episode).
+
+The range downloads without any prompt:
+
+- For each episode, every source is tested and the best one is used; if it fails, the next working source is tried.
+- An episode that fails does not stop the batch. A summary lists the downloaded, skipped and failed episodes at the end.
+- Episodes already in the download folder or the library are skipped, so a range can be safely run again.
+- `Ctrl-C` stops the batch and deletes the partial file.
+- Batch downloads do not update your watch history or AniList.
+
+**File names.** On Anime-Sama, when the season label gives its range (`Saga 12 Elbaf [Episode 1156 à ...]`), files use absolute numbering: `One Piece - S01E1177.mp4`. If the season lists more episodes than its range announces (recaps listed as episodes), absolute numbers would be wrong, so the site's names are kept with a warning. The other providers use `<series> - <season> - <episode>.mp4`.
+
+**Media library.** When a library folder is set, each finished episode is copied (under a `.part` name until complete) into the series folder whose name matches the title, ignoring the year and ids (`One Piece (1999) [tmdbid-37854]`), then removed locally. The series folder is never created: create it once with your media server's naming. If the share is not mounted or no single folder matches, the episode stays in the download folder.
 
 ## 🐍 Python API
 

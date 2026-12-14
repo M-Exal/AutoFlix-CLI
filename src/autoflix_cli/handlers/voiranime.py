@@ -12,7 +12,7 @@ from ..scraping import voiranime
 from ..tracker import tracker
 from .anilist_update import _update_anilist_progress
 from .language_pref import select_language as _select_language
-from .playback import play_episode_flow
+from .playback import ask_download_range, download_episodes, play_episode_flow
 
 
 def _resolve_episode_players(selected_episode):
@@ -96,6 +96,19 @@ def open_result(selection):
     ep_options = [e.title for e in episodes] + ["← Back"]
     ep_idx = select_from_list(ep_options, "📺 Select Episode:")
     if ep_idx == len(episodes):
+        return
+
+    if tracker.get_player() == "download":
+        batch = ask_download_range(episodes, ep_idx)
+        if batch:
+            download_episodes(
+                series_title=series.title,
+                season_title=season.title,
+                episodes=batch,
+                resolve_players=voiranime.resolve_players,
+                headers={"Referer": voiranime.website_origin + "/"},
+            )
+            pause()
         return
 
     while True:

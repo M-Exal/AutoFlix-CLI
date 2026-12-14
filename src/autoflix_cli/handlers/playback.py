@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import shutil
 
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
@@ -11,7 +13,7 @@ from ..cli_utils import (
     print_warning,
     select_from_list,
 )
-from ..player_manager import play_video
+from ..player_manager import download_path, play_video
 from ..scraping import player, stream_probe
 from ..scraping.objects import Player
 from ..scraping.player import test_all_scrapers_verbose
@@ -452,3 +454,177 @@ def play_episode_flow(
             if retry == 1:  # Back
                 return False
             # Loop continues to select list
+
+
+def ask_download_range(episodes: list, start_idx: int):
+    """Ask the last episode of a batch download. None when backing out."""
+    options = [e.title for e in episodes[start_idx:]] + ["← Back"]
+    choice = select_from_list(options, "📥 Download up to episode:")
+    if choice == len(options) - 1:
+        return None
+    return episodes[start_idx : start_idx + choice + 1]
+
+
+def absolute_episode_start(season_label: str, episode_count: int):
+    """First absolute episode number of a season, read from its label.
+
+    ``"Saga 12 Elbaf [Episode 1156 à ...]"`` gives 1156. None when the label
+    holds no range, or when the season lists more episodes than its range
+    announces: recaps listed as plain episodes would shift every number.
+    """
+    match = re.search(r"\[Episode (\d+)\s+\S+\s+(\d+|\.\.\.)\]", season_label or "")
+    if not match:
+        return None
+    start = int(match[1])
+    if match[2] != "..." and episode_count > int(match[2]) - start + 1:
+        print_warning(
+            f"{episode_count} episodes listed for the range {start}-{match[2]}: "
+            "absolute numbers would be wrong, keeping the site's episode names."
+        )
+        return None
+    return start
+
+
+# "One Piece (1999) [tmdbid-37854]" -> "One Piece"
+_LIBRARY_NAME_EXTRAS = re.compile(r"\(\d{4}\)|\[[^\]]*\]")
+
+
+def _library_series_dir(series_title: str):
+    """Existing folder of the series in the media library, or None.
+
+    The folder is never created: its name carries ids (tmdbid...) that
+    only the user knows. An unmounted share simply does not exist.
+    """
+    root = tracker.get_library_dir()
+    if not root:
+        return None
+    root = os.path.expanduser(root)
+    if not os.path.isdir(root):
+        print_warning(
+            f"Library folder not reachable (share not mounted?): {root}. "
+            "Episodes stay in the download folder."
+        )
+        return None
+
+    wanted = series_title.strip().casefold()
+    matches = [
+        name
+        for name in sorted(os.listdir(root))
+        if os.path.isdir(os.path.join(root, name))
+        and _LIBRARY_NAME_EXTRAS.sub("", name).strip().casefold() == wanted
+    ]
+    if len(matches) != 1:
+        print_warning(
+            f"{'Several folders' if matches else 'No folder'} for "
+            f"'{series_title.strip()}' in {root}: episodes stay in the "
+            "download folder."
+        )
+        return None
+    print_info(f"Library folder: [cyan]{os.path.join(root, matches[0])}[/cyan]")
+    return os.path.join(root, matches[0])
+
+
+def _move_to_library(path: str, library: str) -> bool:
+    """Move a finished download into the library folder.
+
+    Copied under a ``.part`` name first, so the media server never picks up
+    a half-copied file, then renamed and the local copy removed.
+    """
+    dest = os.path.join(library, os.path.basename(path))
+    part = dest + ".part"
+    print_info("Copying to the library...")
+    moved = False
+    try:
+        shutil.copyfile(path, part)
+        os.replace(part, dest)
+        moved = True
+    except OSError as e:
+        print_warning(f"Could not copy to the library ({e}), kept in {path}.")
+    finally:
+        if not moved:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+    if moved:
+        os.remove(path)
+        print_success(f"In the library: {dest}")
+    return moved
+
+
+def download_episodes(
+    series_title: str,
+    season_title: str,
+    episodes: list,
+    resolve_players: callable,
+    headers: dict,
+    first_episode: int = None,
+) -> None:
+    """Download a range of episodes without asking anything.
+
+    Each episode is resolved, its sources probed, then the best one handed
+    to the "download" player; on failure the next working source is tried.
+    A failed episode never stops the batch. ``resolve_players(episode)``
+    returns the episode's embed players (provider specific).
+
+    With ``first_episode`` (absolute number of the season's episode 1) the
+    files are named ``<series> - S01E<absolute>``, as media servers expect.
+    Finished files are moved to the library folder when one is set.
+    """
+    done, skipped, failed = [], [], []
+    library = _library_series_dir(series_title)
+
+    for index, episode in enumerate(episodes, 1):
+        print_divider()
+        print_info(f"[{index}/{len(episodes)}] [cyan]{episode.title}[/cyan]")
+        number = parse_number(episode.title)
+        if first_episode and number:
+            title = f"{series_title} - S01E{first_episode + number - 1:02d}"
+        else:
+            title = f"{series_title} - {season_title} - {episode.title}"
+
+        target = download_path(title)
+        in_library = library and os.path.join(library, os.path.basename(target))
+        existing = next(
+            (p for p in (target, in_library) if p and os.path.exists(p)), None
+        )
+        if existing:
+            print_warning(f"Already downloaded, skipping: {existing}")
+            skipped.append(episode.title)
+            continue
+
+        try:
+            if not episode.players:
+                episode.players = resolve_players(episode) or []
+            supported = [p for p in episode.players if player.is_supported(p.url)]
+            working, _ = _probe_and_report(supported, headers) if supported else ([], [])
+
+            ok = False
+            for source in working:
+                source = _refresh_if_stale(source)
+                if not source.ok:
+                    continue
+                if play_video(
+                    source.embed_url,
+                    headers=source.headers,
+                    title=title,
+                    resolved=source,
+                    player_code="download",
+                ):
+                    ok = True
+                    break
+                print_warning("Trying the next source...")
+        except Exception as e:
+            print_warning(f"Error on {episode.title}: {e}")
+            ok = False
+
+        if ok and library:
+            _move_to_library(target, library)
+        (done if ok else failed).append(episode.title)
+
+    print_divider()
+    print_success(f"Downloaded: {len(done)}")
+    if skipped:
+        print_warning(f"Skipped (already there): {len(skipped)}")
+    if failed:
+        print_warning(f"Failed: {len(failed)} ({', '.join(failed)})")

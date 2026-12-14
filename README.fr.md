@@ -11,6 +11,7 @@
 - 🎬 **Grande bibliothèque :**
   - **Français (VF & VOSTFR) :** des sources fiables comme **Coflix**, **French-Stream**, **Movix**, **Anime-Sama**, **VoirAnime** et **FRAnime**.
   - **Anglais & international :** une grande variété de sources (VidSrc, etc.) donnant accès à presque n'importe quel film ou série.
+- 📥 **Téléchargement d'épisodes :** un épisode ou toute une plage en `.mp4` (ffmpeg), nommés pour Jellyfin/Plex et déplacés dans votre médiathèque si vous le souhaitez.
 - 🚫 **Pas de pub, pas de trackers.**
 - ⚡ **Léger et rapide.**
 
@@ -50,6 +51,26 @@ autoflix
 
 > **Des drapeaux existent aussi** pour un usage non-interactif :
 > `autoflix --search "titre"`, `--url`, `--extract`... Voir [docs/CLI.md](docs/CLI.md).
+
+## 📥 Télécharger des épisodes
+
+Nécessite **ffmpeg** dans le `PATH`. Le téléchargement passe toujours par le proxy local, qui ajoute les en-têtes exigés par les hébergeurs (sans eux, ils répondent 403).
+
+1. **⚙ Settings** → **Choose default Player** → **download (ffmpeg)**.
+2. Facultatif : **Download folder** (par défaut `~/Downloads/AutoFlix`) et **Library folder** (par exemple un partage Samba monté comme `/Volumes/medias/Series`, `off` pour désactiver).
+3. Sur **Anime-Sama**, **VoirAnime** ou **FRAnime**, choisissez le premier épisode, puis le dernier dans **📥 Download up to episode** (le même pour un seul épisode).
+
+La plage se télécharge sans aucune question :
+
+- Pour chaque épisode, toutes les sources sont testées et la meilleure est utilisée ; en cas d'échec, la source suivante qui fonctionne est essayée.
+- Un épisode en échec n'arrête pas le lot. Un récapitulatif liste à la fin les épisodes téléchargés, sautés et en échec.
+- Les épisodes déjà présents dans le dossier de téléchargement ou dans la médiathèque sont sautés : une plage peut être relancée sans risque.
+- `Ctrl-C` arrête le lot et supprime le fichier incomplet.
+- Le téléchargement par lot ne met à jour ni l'historique ni AniList.
+
+**Noms de fichiers.** Sur Anime-Sama, quand le titre de la saison indique sa plage (`Saga 12 Elbaf [Episode 1156 à ...]`), les fichiers suivent la numérotation absolue : `One Piece - S01E1177.mp4`. Si la saison compte plus d'épisodes que sa plage n'en annonce (récaps listés comme épisodes), les numéros seraient faux : les noms du site sont alors conservés, avec un avertissement. Les autres fournisseurs utilisent `<série> - <saison> - <épisode>.mp4`.
+
+**Médiathèque.** Quand un dossier de médiathèque est défini, chaque épisode terminé est copié (sous un nom en `.part` tant que la copie n'est pas finie) dans le dossier de la série dont le nom correspond au titre, sans tenir compte de l'année ni des identifiants (`One Piece (1999) [tmdbid-37854]`), puis supprimé en local. Le dossier de la série n'est jamais créé : créez-le une fois avec le nommage de votre serveur multimédia. Si le partage n'est pas monté ou qu'aucun dossier unique ne correspond, l'épisode reste dans le dossier de téléchargement.
 
 ## 🐍 API Python
 
