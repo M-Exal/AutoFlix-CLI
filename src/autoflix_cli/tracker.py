@@ -250,6 +250,55 @@ class ProgressTracker:
         self.data["library_dir"] = path
         self._save_data()
 
+    # --- Jellyfin (library scan after downloads) ---
+
+    def get_jellyfin(self) -> tuple[str, str]:
+        """``(url, api_key)`` of the Jellyfin server, empty when not set."""
+        return (
+            (self.data.get("jellyfin_url") or "").rstrip("/"),
+            self.data.get("jellyfin_api_key") or "",
+        )
+
+    def set_jellyfin(self, url: str, api_key: str):
+        self.data["jellyfin_url"] = url.strip().rstrip("/")
+        self.data["jellyfin_api_key"] = api_key.strip()
+        self._save_data()
+
+    # --- Watchlist (seasons downloaded by ``autoflix --sync``) ---
+
+    def _reload_key(self, key: str):
+        """Re-read one key from disk before changing it.
+
+        ``autoflix --sync`` and the menus run as separate processes, and
+        the file may have been edited by hand meanwhile: reloading keeps a
+        save from writing back a stale copy of the list.
+        """
+        fresh = self._load_data() if self.data_file.exists() else {}
+        if key in fresh:
+            self.data[key] = fresh[key]
+
+    def get_watchlist(self) -> list[dict]:
+        """Followed seasons (see :mod:`autoflix_cli.sync`)."""
+        return list(self.data.get("watchlist") or [])
+
+    def add_watch(self, entry: dict) -> bool:
+        """Follow a season. False when the same one is already followed."""
+        self._reload_key("watchlist")
+        watchlist = self.data.setdefault("watchlist", [])
+        key = (entry.get("provider"), entry.get("url"), entry.get("season"))
+        if any((w.get("provider"), w.get("url"), w.get("season")) == key for w in watchlist):
+            return False
+        watchlist.append(entry)
+        self._save_data()
+        return True
+
+    def remove_watch(self, index: int):
+        self._reload_key("watchlist")
+        watchlist = self.data.get("watchlist") or []
+        if 0 <= index < len(watchlist):
+            watchlist.pop(index)
+            self._save_data()
+
     # --- Anime Language Preference ---
 
     def get_anime_lang_pref(self) -> str:

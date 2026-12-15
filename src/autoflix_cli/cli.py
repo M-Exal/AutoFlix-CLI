@@ -53,6 +53,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--providers", action="store_true",
         help="list the available providers",
     )
+    parser.add_argument(
+        "--sync", action="store_true",
+        help="download the new episodes of the followed seasons, then exit "
+        "(for cron; follow a season from the menus)",
+    )
+    parser.add_argument(
+        "--watchlist", action="store_true",
+        help="list the followed seasons",
+    )
 
     # Options
     parser.add_argument(
@@ -152,6 +161,23 @@ def _force_extract(player_url: str, provider: str, as_json: bool) -> int:
 def run_cli(argv: list[str]) -> int:
     """Run one non-interactive command. Returns the process exit code."""
     args = _build_parser().parse_args(argv)
+    if args.sync or args.watchlist:
+        from . import sync
+        from .tracker import tracker
+
+        if args.watchlist:
+            watchlist = tracker.get_watchlist()
+            if args.json:
+                print(json.dumps(watchlist, indent=2, ensure_ascii=False))
+            for index, entry in enumerate([] if args.json else watchlist, 1):
+                print(f"{index}. {sync.describe(entry)}")
+            return 0
+        try:
+            return sync.run_sync()
+        except KeyboardInterrupt:
+            print("\nInterrupted.")
+            return 130
+
     if not (args.search or args.url or args.index is not None
             or args.extract or args.providers):
         _build_parser().print_help()

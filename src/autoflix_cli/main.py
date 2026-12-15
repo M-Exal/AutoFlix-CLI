@@ -1,7 +1,7 @@
 import importlib.metadata
 import sys
 
-from . import cli, history_ui, proxy
+from . import cli, history_ui, proxy, sync
 from .cli_utils import (
     clear_screen,
     console,
@@ -77,6 +77,49 @@ def _handle_about() -> None:
         "Vous pouvez aussi l'ouvrir en français si vous préférez.)[/dim]"
     )
     console.print()
+    pause()
+
+
+def _handle_watchlist_menu():
+    """List the followed seasons, and stop following one."""
+    while True:
+        clear_screen()
+        print_header("🔔 Followed seasons", "Downloaded by autoflix --sync")
+        watchlist = tracker.get_watchlist()
+        if not watchlist:
+            print_warning(
+                "Nothing followed yet: pick a season with the 'download' "
+                "player, then 🔔 Follow this season."
+            )
+            pause()
+            return
+        opts = [f"✖ Stop following: {sync.describe(w)}" for w in watchlist]
+        opts.append("← Back")
+        choice = select_from_list(opts, "Followed seasons:")
+        if choice == len(opts) - 1:
+            return
+        tracker.remove_watch(choice)
+        print_success("No longer followed.")
+        pause()
+
+
+def _handle_jellyfin_setting():
+    url = get_user_input(
+        "Jellyfin URL, e.g. http://192.168.1.10:8096 ('off' to disable)",
+        default=tracker.get_jellyfin()[0] or "off",
+    )
+    if not url:
+        return
+    if url.strip().lower() == "off":
+        tracker.set_jellyfin("", "")
+        print_success("Jellyfin scan disabled.")
+        pause()
+        return
+    key = get_user_input("Jellyfin API key (Dashboard → API Keys)")
+    if not key:
+        return
+    tracker.set_jellyfin(url, key)
+    print_success("Jellyfin is scanned after each download.")
     pause()
 
 
@@ -365,6 +408,8 @@ def _run():
                 anime_pref_display = _ANIME_PREF_DISPLAY.get(anime_pref, anime_pref)
                 download_dir_opt = f"Download folder ({tracker.get_download_dir()})"
                 library_dir_opt = f"Library folder ({tracker.get_library_dir() or 'off'})"
+                watchlist_opt = f"🔔 Followed seasons ({len(tracker.get_watchlist())})"
+                jellyfin_opt = f"Jellyfin scan after downloads ({tracker.get_jellyfin()[0] or 'off'})"
 
                 opts = [
                     f"Update AniList Token ({'Set' if token else 'Not Set'})",
@@ -381,6 +426,8 @@ def _run():
                     opts.append("Test playback modes (dev)")
                 opts.append(download_dir_opt)
                 opts.append(library_dir_opt)
+                opts.append(watchlist_opt)
+                opts.append(jellyfin_opt)
                 opts.append("ℹ About")
                 opts.append("Back")
 
@@ -491,6 +538,12 @@ def _run():
                             f"Library folder: {tracker.get_library_dir() or 'off'}"
                         )
                         pause()
+
+                elif s_choice == opts.index(watchlist_opt):
+                    _handle_watchlist_menu()
+
+                elif s_choice == opts.index(jellyfin_opt):
+                    _handle_jellyfin_setting()
 
                 elif s_choice == opts.index("ℹ About"):
                     _handle_about()

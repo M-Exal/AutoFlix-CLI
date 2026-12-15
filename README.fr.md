@@ -68,9 +68,22 @@ La plage se télécharge sans aucune question :
 - `Ctrl-C` arrête le lot et supprime le fichier incomplet.
 - Le téléchargement par lot ne met à jour ni l'historique ni AniList.
 
-**Noms de fichiers.** Sur Anime-Sama, quand le titre de la saison indique sa plage (`Saga 12 Elbaf [Episode 1156 à ...]`), les fichiers suivent la numérotation absolue : `One Piece - S01E1177.mp4`. Si la saison compte plus d'épisodes que sa plage n'en annonce (récaps listés comme épisodes), les numéros seraient faux : les noms du site sont alors conservés, avec un avertissement. Les autres fournisseurs utilisent `<série> - <saison> - <épisode>.mp4`.
+**Noms de fichiers.** Sur Anime-Sama, quand le titre de la saison indique sa plage (`Saga 12 Elbaf [Episode 1156 à ...]`), les fichiers suivent la numérotation absolue : `One Piece - S01E1177.mp4`. Si la saison compte plus d'épisodes que sa plage n'en annonce (récaps listés comme épisodes), les numéros seraient faux : les noms du site sont alors conservés, avec un avertissement. Sinon, quand la saison porte un numéro (`Saison 2`), les fichiers vont dans un dossier de saison : `Saison 02/Jujutsu Kaisen - S02E05.mp4` (un dossier `Season 2` existant est réutilisé). Les saisons coupées en parties (`Saison 1 Partie 2`), qui recommencent à l'épisode 1, gardent les noms du site : `<série> - <saison> - <épisode>.mp4`.
 
-**Médiathèque.** Quand un dossier de médiathèque est défini, chaque épisode terminé est copié (sous un nom en `.part` tant que la copie n'est pas finie) dans le dossier de la série dont le nom correspond au titre, sans tenir compte de l'année ni des identifiants (`One Piece (1999) [tmdbid-37854]`), puis supprimé en local. Le dossier de la série n'est jamais créé : créez-le une fois avec le nommage de votre serveur multimédia. Si le partage n'est pas monté ou qu'aucun dossier unique ne correspond, l'épisode reste dans le dossier de téléchargement.
+**Médiathèque.** Quand un dossier de médiathèque est défini, chaque épisode terminé est copié (sous un nom en `.part` tant que la copie n'est pas finie) dans le dossier de la série dont le nom correspond au titre, sans tenir compte de l'année ni des identifiants (`One Piece (1999) [tmdbid-37854]`), puis supprimé en local. S'il n'existe pas, l'outil propose de le créer, avec l'identifiant TMDB (`Frieren [tmdbid-209867]`, recommandé pour Jellyfin) ou sans. Si le partage n'est pas monté, si plusieurs dossiers correspondent ou si vous refusez, l'épisode reste dans le dossier de téléchargement.
+
+**Jellyfin.** Avec **⚙ Settings** → **Jellyfin scan after downloads** (adresse du serveur et clé d'API, Tableau de bord → Clés API), une analyse des bibliothèques est lancée dès qu'un lot a ajouté au moins un épisode.
+
+### 🔔 Suivre une saison (téléchargement automatique)
+
+Avec le lecteur `download`, la liste des épisodes d'une saison Anime-Sama propose **🔔 Follow this season** : *cette saison uniquement*, ou *toujours la dernière saison* (la saison ou saga numérotée la plus récente : une nouvelle saga est prise dès sa sortie), puis l'épisode à partir duquel télécharger dans cette saison (pour ne pas récupérer ceux déjà vus). La version (VOSTFR, VF…) et le dossier de la série sont mémorisés. La liste se gère dans **⚙ Settings** → **🔔 Followed seasons**.
+
+```bash
+autoflix --watchlist   # saisons suivies
+autoflix --sync        # télécharge les nouveaux épisodes, puis quitte
+```
+
+`--sync` ne pose aucune question : il est fait pour une tâche planifiée (cron…). Les épisodes déjà présents sont sautés, ceux qui échouent (pas encore sortis, aucune source) sont retentés au passage suivant, et Jellyfin est analysé à la fin si au moins un épisode a été ajouté. Un seul `--sync` tourne à la fois.
 
 ## 🐍 API Python
 
