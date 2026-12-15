@@ -214,7 +214,7 @@ def test_pick_latest_seasons():
         "Films",
     )
     picked = [s.title for s in sync.pick_seasons(seasons, sync.LATEST)]
-    assert picked == ["Saga 11 Egghead [Episode 1089 à 1155]", "Saga 12 Elbaf [Episode 1156 à ...]"]
+    assert picked == ["Saga 12 Elbaf [Episode 1156 à ...]"]
 
 
 def test_pick_season_ignores_the_changing_range():
@@ -232,6 +232,7 @@ def test_sync_downloads_followed_season(library, monkeypatch):
     tracker.data["watchlist"] = [{
         "provider": "anime-sama", "title": "One Piece", "url": "/catalogue/one-piece/",
         "season": sync.LATEST, "lang": "vostfr", "folder": "One Piece (1999) [tmdbid-37854]",
+        "start": {"season": "saga 12 elbaf", "episode": 2},
     }]
     monkeypatch.setattr(sync.anime_sama, "website_origin", "https://as.example")
     monkeypatch.setattr(sync.anime_sama, "get_website_url", lambda: None)
@@ -246,7 +247,7 @@ def test_sync_downloads_followed_season(library, monkeypatch):
     monkeypatch.setattr(
         sync.anime_sama, "get_season",
         lambda url, resolve_links: SimpleNamespace(
-            title="Saga 12 Elbaf", episodes={"vf": [], "vostfr": _episodes(1, 2)}
+            title="Saga 12 Elbaf", episodes={"vf": [], "vostfr": _episodes(1, 2, 3)}
         ),
     )
     calls = []
@@ -265,7 +266,8 @@ def test_sync_downloads_followed_season(library, monkeypatch):
     assert call["first_episode"] == 1156
     assert call["interactive"] is False and call["refresh"] is False
     assert call["library_folder"] == "One Piece (1999) [tmdbid-37854]"
-    assert [e.title for e in call["episodes"]] == ["Épisode 1", "Épisode 2"]
+    # Episodes before the start one are left out, numbering untouched.
+    assert [e.title for e in call["episodes"]] == ["Épisode 2", "Épisode 3"]
     assert scans == [1]
 
 
@@ -276,11 +278,36 @@ def test_sync_with_empty_watchlist_does_nothing(monkeypatch):
 
 def test_follow_season_stores_the_library_folder(library, monkeypatch):
     (library / "One Piece (1999) [tmdbid-37854]").mkdir()
-    monkeypatch.setattr(anime_sama_handler, "select_from_list", lambda *a, **k: 1)
+    # "Always the latest season", then "From Épisode 18" (index 17).
+    answers = iter([1, 17])
+    monkeypatch.setattr(anime_sama_handler, "select_from_list", lambda *a, **k: next(answers))
     series = SimpleNamespace(title="One Piece", url="https://as.tv/catalogue/one-piece/")
     access = SeasonAccess("Saga 12 Elbaf [Episode 1156 à ...]", "https://as.tv/x")
-    anime_sama_handler.follow_season(series, access, "vostfr")
+    anime_sama_handler.follow_season(series, access, "vostfr", _episodes(*range(1, 27)))
     assert tracker.get_watchlist() == [{
         "provider": "anime-sama", "title": "One Piece", "url": "/catalogue/one-piece/",
         "season": "latest", "lang": "vostfr", "folder": "One Piece (1999) [tmdbid-37854]",
+        "start": {"season": "saga 12 elbaf", "episode": 18},
     }]
+
+
+def test_follow_whole_season(library, monkeypatch):
+    answers = iter([0, 0])
+    monkeypatch.setattr(anime_sama_handler, "select_from_list", lambda *a, **k: next(answers))
+    monkeypatch.setattr(anime_sama_handler, "_library_series_dir", lambda title: None)
+    series = SimpleNamespace(title="Jujutsu Kaisen", url="https://as.tv/catalogue/jujutsu-kaisen/")
+    access = SeasonAccess("Saison 3", "https://as.tv/x")
+    anime_sama_handler.follow_season(series, access, "vostfr", _episodes(1, 2))
+    (entry,) = tracker.get_watchlist()
+    assert entry["season"] == "Saison 3" and "start" not in entry and "folder" not in entry
+
+
+def test_sync_skips_a_version_not_out_yet(monkeypatch):
+    monkeypatch.setattr(sync.anime_sama, "website_origin", "https://as.example")
+    monkeypatch.setattr(sync.anime_sama, "get_series", lambda url: SimpleNamespace(
+        title="X", seasons=_seasons("Saison 2")))
+    monkeypatch.setattr(sync.anime_sama, "get_season", lambda url, resolve_links: SimpleNamespace(
+        title="Saison 2", episodes={"vf": _episodes(1)}))
+    monkeypatch.setattr(sync, "download_episodes", pytest.fail)
+    result = sync._sync_anime_sama({"url": "/x/", "season": "latest", "lang": "vostfr"})
+    assert result["done"] == []

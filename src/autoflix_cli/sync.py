@@ -9,12 +9,14 @@ season, added from the menus ("🔔 Follow this season") or by hand::
         "url": "/catalogue/one-piece/",   # path: the site's domain changes
         "season": "latest",               # or a season title, e.g. "Saison 2"
         "lang": "vostfr",
-        "folder": "One Piece (1999) [tmdbid-37854]"   # in library_dir
+        "folder": "One Piece (1999) [tmdbid-37854]",  # in library_dir
+        "start": {"season": "saga 12 elbaf", "episode": 18}   # optional
     }
 
-``"latest"`` follows the two highest numbered seasons ("Saga 12", "Saison 3"):
-a new season is picked up as soon as the site lists it, and the end of the
-previous one is not missed. Episodes already in the library are skipped, so
+``"latest"`` follows the highest numbered season ("Saga 12", "Saison 3"): a
+new season is picked up as soon as the site lists it. ``start`` skips the
+episodes before ``episode`` in that one season (the ones already watched
+when the season was followed). Episodes already in the library are skipped, so
 a run only downloads what is new; an episode that fails (not released yet,
 no working source) is simply tried again on the next run.
 
@@ -40,6 +42,7 @@ from .cli_utils import (
 )
 from .handlers.language_pref import pick_language_auto
 from .handlers.playback import absolute_episode_start, download_episodes
+from .handlers.subtitle_prompt import parse_number
 from .scraping import anime_sama
 from .scraping.utils import NoEpisodesFoundError
 from .tracker import tracker
@@ -68,7 +71,7 @@ def pick_seasons(seasons: list, wanted: str) -> list:
     if wanted == LATEST:
         numbered = [s for s in seasons if _NUMBERED_SEASON.match(s.title)]
         numbered.sort(key=lambda s: int(_NUMBERED_SEASON.match(s.title)[1]))
-        return numbered[-2:]
+        return numbered[-1:]
     key = season_key(wanted)
     return [s for s in seasons if season_key(s.title) == key]
 
@@ -76,9 +79,11 @@ def pick_seasons(seasons: list, wanted: str) -> list:
 def describe(entry: dict) -> str:
     """One line for menus and logs."""
     season = "latest season" if entry.get("season") == LATEST else entry.get("season")
+    start = (entry.get("start") or {}).get("episode")
     return (
-        f"{entry.get('title')} · {season} · {entry.get('lang', '?')} "
-        f"({entry.get('provider')})"
+        f"{entry.get('title')} · {season}"
+        + (f" (from episode {start})" if start else "")
+        + f" · {entry.get('lang', '?')} ({entry.get('provider')})"
     )
 
 
@@ -100,20 +105,26 @@ def _sync_anime_sama(entry: dict) -> dict:
             print_info("No episode out yet.")
             continue
         langs = list(season.episodes)
-        lang = entry.get("lang")
+        lang = entry.get("lang") or pick_language_auto(langs)
         if lang not in langs:
-            lang = pick_language_auto(langs)
-        if lang is None:
-            print_warning(f"No episodes in the followed version ({', '.join(langs)}).")
+            print_info(f"Not out in {lang or 'the preferred version'} yet ({', '.join(langs)}).")
             continue
         episodes = season.episodes[lang]
+        # The range check behind absolute numbers needs the full season.
+        first_episode = absolute_episode_start(access.title, len(episodes))
+        start = entry.get("start") or {}
+        if start.get("episode") and start.get("season") == season_key(access.title):
+            episodes = [
+                e for e in episodes
+                if (parse_number(e.title) or 0) >= int(start["episode"])
+            ]
         result = download_episodes(
             series_title=series.title,
             season_title=season.title,
             episodes=episodes,
             resolve_players=anime_sama.resolve_players,
             headers={"Referer": anime_sama.website_origin},
-            first_episode=absolute_episode_start(access.title, len(episodes)),
+            first_episode=first_episode,
             season_number=entry.get("season_number"),
             library_folder=entry.get("folder"),
             interactive=False,

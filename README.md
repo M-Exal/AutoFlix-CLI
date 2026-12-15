@@ -80,7 +80,7 @@ The range downloads without any prompt:
 
 ### 🔔 Following a season (automatic downloads)
 
-With the `download` player, the episode list of an Anime-Sama season offers **🔔 Follow this season**: *this season only*, or *always the latest season* (the two most recent numbered seasons or sagas, so a new saga is picked up as soon as it is listed). The version (VOSTFR, VF...) and the series folder are remembered. Manage the list in **⚙ Settings** → **🔔 Followed seasons**.
+With the `download` player, the episode list of an Anime-Sama season offers **🔔 Follow this season**: *this season only*, or *always the latest season* (the most recent numbered season or saga: a new saga is picked up as soon as it is listed), then the episode to start from in this season (so the ones already watched are not fetched). The version (VOSTFR, VF...) and the series folder are remembered. Manage the list in **⚙ Settings** → **🔔 Followed seasons**.
 
 ```bash
 autoflix --watchlist   # followed seasons

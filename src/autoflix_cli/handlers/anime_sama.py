@@ -23,6 +23,7 @@ from .playback import (
     download_episodes,
     play_episode_flow,
 )
+from .subtitle_prompt import parse_number
 
 
 def _resolve_episode_players(selected_episode):
@@ -49,8 +50,12 @@ def _resolve_episode_players(selected_episode):
 FOLLOW_OPTION = "🔔 Follow this season (download new episodes automatically)"
 
 
-def follow_season(series, season_access, lang):
-    """Add the season to the watchlist downloaded by ``autoflix --sync``."""
+def follow_season(series, season_access, lang, episodes=()):
+    """Add the season to the watchlist downloaded by ``autoflix --sync``.
+
+    The user picks the first episode to fetch in this season, so following a
+    season half-watched does not download its beginning.
+    """
     choice = select_from_list(
         [
             f"This season only ({sync.season_key(season_access.title)})",
@@ -61,6 +66,17 @@ def follow_season(series, season_access, lang):
     )
     if choice == 2:
         return
+    start = None
+    if episodes:
+        options = ["All the episodes missing from the library"]
+        options += [f"From {e.title}" for e in episodes[1:]]
+        options.append("← Cancel")
+        start_idx = select_from_list(options, "📥 Download from:")
+        if start_idx == len(options) - 1:
+            return
+        if start_idx > 0:
+            start = parse_number(episodes[start_idx].title)
+
     library = _library_series_dir(series.title)
     entry = {
         "provider": "anime-sama",
@@ -71,6 +87,8 @@ def follow_season(series, season_access, lang):
     }
     if library:
         entry["folder"] = os.path.basename(library)
+    if start:
+        entry["start"] = {"season": sync.season_key(season_access.title), "episode": start}
     if tracker.add_watch(entry):
         print_success(f"Followed: {sync.describe(entry)}")
         print_info(
@@ -181,7 +199,7 @@ def open_result(selection):
     if ep_idx == len(ep_options) - 1:
         return
     if ep_options[ep_idx] == FOLLOW_OPTION:
-        follow_season(series, selected_season_access, selected_lang)
+        follow_season(series, selected_season_access, selected_lang, episodes)
         pause()
         return
 

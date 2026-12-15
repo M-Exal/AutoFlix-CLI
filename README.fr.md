@@ -76,7 +76,7 @@ La plage se télécharge sans aucune question :
 
 ### 🔔 Suivre une saison (téléchargement automatique)
 
-Avec le lecteur `download`, la liste des épisodes d'une saison Anime-Sama propose **🔔 Follow this season** : *cette saison uniquement*, ou *toujours la dernière saison* (les deux plus récentes saisons ou sagas numérotées, pour qu'une nouvelle saga soit prise dès sa sortie). La version (VOSTFR, VF…) et le dossier de la série sont mémorisés. La liste se gère dans **⚙ Settings** → **🔔 Followed seasons**.
+Avec le lecteur `download`, la liste des épisodes d'une saison Anime-Sama propose **🔔 Follow this season** : *cette saison uniquement*, ou *toujours la dernière saison* (la saison ou saga numérotée la plus récente : une nouvelle saga est prise dès sa sortie), puis l'épisode à partir duquel télécharger dans cette saison (pour ne pas récupérer ceux déjà vus). La version (VOSTFR, VF…) et le dossier de la série sont mémorisés. La liste se gère dans **⚙ Settings** → **🔔 Followed seasons**.
 
 ```bash
 autoflix --watchlist   # saisons suivies
