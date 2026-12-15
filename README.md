@@ -72,9 +72,22 @@ The range downloads without any prompt:
 - `Ctrl-C` stops the batch and deletes the partial file.
 - Batch downloads do not update your watch history or AniList.
 
-**File names.** On Anime-Sama, when the season label gives its range (`Saga 12 Elbaf [Episode 1156 à ...]`), files use absolute numbering: `One Piece - S01E1177.mp4`. If the season lists more episodes than its range announces (recaps listed as episodes), absolute numbers would be wrong, so the site's names are kept with a warning. The other providers use `<series> - <season> - <episode>.mp4`.
+**File names.** On Anime-Sama, when the season label gives its range (`Saga 12 Elbaf [Episode 1156 à ...]`), files use absolute numbering: `One Piece - S01E1177.mp4`. If the season lists more episodes than its range announces (recaps listed as episodes), absolute numbers would be wrong, so the site's names are kept with a warning. Otherwise, when the season has a number (`Saison 2`), files go to a season folder: `Saison 02/Jujutsu Kaisen - S02E05.mp4` (an existing `Season 2` folder is reused). Split seasons (`Saison 1 Partie 2`), which restart at episode 1, keep the site's names: `<series> - <season> - <episode>.mp4`.
 
-**Media library.** When a library folder is set, each finished episode is copied (under a `.part` name until complete) into the series folder whose name matches the title, ignoring the year and ids (`One Piece (1999) [tmdbid-37854]`), then removed locally. The series folder is never created: create it once with your media server's naming. If the share is not mounted or no single folder matches, the episode stays in the download folder.
+**Media library.** When a library folder is set, each finished episode is copied (under a `.part` name until complete) into the series folder whose name matches the title, ignoring the year and ids (`One Piece (1999) [tmdbid-37854]`), then removed locally. When it does not exist, the tool offers to create it, with the TMDB id (`Frieren [tmdbid-209867]`, recommended for Jellyfin) or without. If the share is not mounted, several folders match or you decline, the episode stays in the download folder.
+
+**Jellyfin.** With **⚙ Settings** → **Jellyfin scan after downloads** (server URL and API key, Dashboard → API Keys), a library scan starts as soon as a batch added at least one episode.
+
+### 🔔 Following a season (automatic downloads)
+
+With the `download` player, the episode list of an Anime-Sama season offers **🔔 Follow this season**: *this season only*, or *always the latest season* (the two most recent numbered seasons or sagas, so a new saga is picked up as soon as it is listed). The version (VOSTFR, VF...) and the series folder are remembered. Manage the list in **⚙ Settings** → **🔔 Followed seasons**.
+
+```bash
+autoflix --watchlist   # followed seasons
+autoflix --sync        # download the new episodes, then exit
+```
+
+`--sync` never asks anything: it is meant for a scheduled task (cron...). Episodes already there are skipped, failed ones (not out yet, no source) are tried again on the next run, and Jellyfin is scanned at the end when at least one episode was added. Only one `--sync` runs at a time.
 
 ## 🐍 Python API
 

@@ -1,3 +1,6 @@
+import os
+
+from .. import sync
 from ..cli_utils import (
     get_user_input,
     pause,
@@ -14,6 +17,7 @@ from ..tracker import tracker
 from .anilist_update import _update_anilist_progress
 from .language_pref import select_language as _select_language
 from .playback import (
+    _library_series_dir,
     absolute_episode_start,
     ask_download_range,
     download_episodes,
@@ -40,6 +44,41 @@ def _resolve_episode_players(selected_episode):
     print_error("No source could be resolved for this episode.")
     pause()
     return False
+
+
+FOLLOW_OPTION = "🔔 Follow this season (download new episodes automatically)"
+
+
+def follow_season(series, season_access, lang):
+    """Add the season to the watchlist downloaded by ``autoflix --sync``."""
+    choice = select_from_list(
+        [
+            f"This season only ({sync.season_key(season_access.title)})",
+            "Always the latest season (new seasons / sagas included)",
+            "← Cancel",
+        ],
+        f"🔔 Follow {series.title}:",
+    )
+    if choice == 2:
+        return
+    library = _library_series_dir(series.title)
+    entry = {
+        "provider": "anime-sama",
+        "title": series.title,
+        "url": sync.site_path(series.url),
+        "season": sync.LATEST if choice == 1 else season_access.title.split("[")[0].strip(),
+        "lang": lang,
+    }
+    if library:
+        entry["folder"] = os.path.basename(library)
+    if tracker.add_watch(entry):
+        print_success(f"Followed: {sync.describe(entry)}")
+        print_info(
+            "New episodes are downloaded by [cyan]autoflix --sync[/cyan] "
+            "(run on a schedule)."
+        )
+    else:
+        print_warning("Already followed.")
 
 
 def handle_anime_sama():
@@ -133,12 +172,20 @@ def open_result(selection):
         return
     episodes = season.episodes[selected_lang]
 
-    ep_options = [e.title for e in episodes] + ["← Back"]
+    downloading = tracker.get_player() == "download"
+    ep_options = [e.title for e in episodes]
+    if downloading:
+        ep_options.append(FOLLOW_OPTION)
+    ep_options.append("← Back")
     ep_idx = select_from_list(ep_options, "📺 Select Episode:")
-    if ep_idx == len(episodes):
+    if ep_idx == len(ep_options) - 1:
+        return
+    if ep_options[ep_idx] == FOLLOW_OPTION:
+        follow_season(series, selected_season_access, selected_lang)
+        pause()
         return
 
-    if tracker.get_player() == "download":
+    if downloading:
         batch = ask_download_range(episodes, ep_idx)
         if batch:
             download_episodes(

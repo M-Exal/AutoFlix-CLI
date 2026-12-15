@@ -3,10 +3,13 @@ import os
 import re
 import shutil
 
+from rich.markup import escape
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
+from .. import jellyfin
 from ..cli_utils import (
     console,
+    get_user_input,
     print_divider,
     print_info,
     print_success,
@@ -487,13 +490,101 @@ def absolute_episode_start(season_label: str, episode_count: int):
 
 # "One Piece (1999) [tmdbid-37854]" -> "One Piece"
 _LIBRARY_NAME_EXTRAS = re.compile(r"\(\d{4}\)|\[[^\]]*\]")
+# Season folders Jellyfin understands: "Saison 01", "Season 2"...
+_SEASON_DIR = re.compile(r"^(?:saison|season)\s*0*(\d+)$", re.IGNORECASE)
+# Split seasons ("Saison 1 Partie 2") restart their numbering: SxxEyy names
+# would collide with the first part.
+_SPLIT_SEASON = re.compile(r"\b(?:partie|part|cour)\b", re.IGNORECASE)
+_FOLDER_UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
-def _library_series_dir(series_title: str):
-    """Existing folder of the series in the media library, or None.
+def episode_naming(
+    series_title: str,
+    season_title: str,
+    episode_title: str,
+    first_episode: int = None,
+    season_number: int = None,
+) -> tuple[str, str]:
+    """``(season folder, file title)`` of an episode, as Jellyfin expects.
 
-    The folder is never created: its name carries ids (tmdbid...) that
-    only the user knows. An unmounted share simply does not exist.
+    - absolute numbering (``first_episode``, One Piece on Anime-Sama):
+      ``("", "One Piece - S01E1173")``, at the root of the series folder;
+    - a season number (given, or read from ``"Saison 2"``):
+      ``("Saison 02", "Jujutsu Kaisen - S02E05")``;
+    - otherwise the site's names, ``("", "<series> - <season> - <episode>")``.
+    """
+    number = parse_number(episode_title)
+    if first_episode and number:
+        return "", f"{series_title} - S01E{first_episode + number - 1:02d}"
+    if season_number is None and not _SPLIT_SEASON.search(season_title or ""):
+        season_number = parse_season(season_title)
+    if season_number is not None and number:
+        return (
+            f"Saison {season_number:02d}",
+            f"{series_title} - S{season_number:02d}E{number:02d}",
+        )
+    return "", f"{series_title} - {season_title} - {episode_title}"
+
+
+def _season_dir(series_dir: str, folder: str) -> str:
+    """Where a season's episodes go: an existing ``Season 2``/``Saison 02``
+    folder of that number when there is one, else ``folder``."""
+    match = _SEASON_DIR.match(folder or "")
+    if not match:
+        return os.path.join(series_dir, folder) if folder else series_dir
+    if os.path.isdir(series_dir):
+        for name in sorted(os.listdir(series_dir)):
+            found = _SEASON_DIR.match(name)
+            if (
+                found
+                and int(found[1]) == int(match[1])
+                and os.path.isdir(os.path.join(series_dir, name))
+            ):
+                return os.path.join(series_dir, name)
+    return os.path.join(series_dir, folder)
+
+
+def _ask_create_series_dir(root: str, series_title: str):
+    """Offer to create the series folder. Its path, or None to keep the
+    episodes in the download folder."""
+    name = _FOLDER_UNSAFE.sub("", series_title).strip(" .")
+    choice = select_from_list(
+        [
+            f"Create '{name} [tmdbid-…]' (TMDB id, recommended)",
+            f"Create '{name}'",
+            "Keep the episodes in the download folder",
+        ],
+        f"No folder for '{series_title.strip()}' in the library:",
+    )
+    if choice == 2 or not name:
+        return None
+    if choice == 0:
+        tmdb_id = get_user_input(
+            "TMDB id (the number in themoviedb.org/tv/<id>, empty = none)"
+        )
+        if tmdb_id is None:
+            return None
+        if tmdb_id.strip().isdigit():
+            name = f"{name} [tmdbid-{tmdb_id.strip()}]"
+    path = os.path.join(root, name)
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError as e:
+        print_warning(f"Could not create {escape(path)}: {e}")
+        return None
+    print_success(f"Created {escape(path)}")
+    return path
+
+
+def _library_series_dir(
+    series_title: str, folder: str = None, interactive: bool = True
+):
+    """Folder of the series in the media library, or None.
+
+    ``folder`` names it directly (followed seasons store it), and is created
+    when missing. Otherwise the one folder whose name, without year and
+    ``[ids]``, is the series title; when there is none, the user may create
+    it (``interactive``). An unmounted share simply does not exist.
     """
     root = tracker.get_library_dir()
     if not root:
@@ -501,10 +592,20 @@ def _library_series_dir(series_title: str):
     root = os.path.expanduser(root)
     if not os.path.isdir(root):
         print_warning(
-            f"Library folder not reachable (share not mounted?): {root}. "
+            f"Library folder not reachable (share not mounted?): {escape(root)}. "
             "Episodes stay in the download folder."
         )
         return None
+
+    if folder:
+        path = os.path.join(root, folder)
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as e:
+            print_warning(f"Could not create {escape(path)}: {e}")
+            return None
+        print_info(f"Library folder: [cyan]{escape(path)}[/cyan]")
+        return path
 
     wanted = series_title.strip().casefold()
     matches = [
@@ -513,33 +614,36 @@ def _library_series_dir(series_title: str):
         if os.path.isdir(os.path.join(root, name))
         and _LIBRARY_NAME_EXTRAS.sub("", name).strip().casefold() == wanted
     ]
+    if not matches and interactive:
+        return _ask_create_series_dir(root, series_title)
     if len(matches) != 1:
         print_warning(
             f"{'Several folders' if matches else 'No folder'} for "
-            f"'{series_title.strip()}' in {root}: episodes stay in the "
-            "download folder."
+            f"'{escape(series_title.strip())}' in {escape(root)}: episodes stay "
+            "in the download folder."
         )
         return None
-    print_info(f"Library folder: [cyan]{os.path.join(root, matches[0])}[/cyan]")
+    print_info(f"Library folder: [cyan]{escape(os.path.join(root, matches[0]))}[/cyan]")
     return os.path.join(root, matches[0])
 
 
-def _move_to_library(path: str, library: str) -> bool:
-    """Move a finished download into the library folder.
+def _move_to_library(path: str, dest_dir: str) -> bool:
+    """Move a finished download into ``dest_dir`` (created when missing).
 
     Copied under a ``.part`` name first, so the media server never picks up
     a half-copied file, then renamed and the local copy removed.
     """
-    dest = os.path.join(library, os.path.basename(path))
+    dest = os.path.join(dest_dir, os.path.basename(path))
     part = dest + ".part"
     print_info("Copying to the library...")
     moved = False
     try:
+        os.makedirs(dest_dir, exist_ok=True)
         shutil.copyfile(path, part)
         os.replace(part, dest)
         moved = True
     except OSError as e:
-        print_warning(f"Could not copy to the library ({e}), kept in {path}.")
+        print_warning(f"Could not copy to the library ({e}), kept in {escape(path)}.")
     finally:
         if not moved:
             try:
@@ -548,7 +652,7 @@ def _move_to_library(path: str, library: str) -> bool:
                 pass
     if moved:
         os.remove(path)
-        print_success(f"In the library: {dest}")
+        print_success(f"In the library: {escape(dest)}")
     return moved
 
 
@@ -559,7 +663,11 @@ def download_episodes(
     resolve_players: callable,
     headers: dict,
     first_episode: int = None,
-) -> None:
+    season_number: int = None,
+    library_folder: str = None,
+    interactive: bool = True,
+    refresh: bool = True,
+) -> dict:
     """Download a range of episodes without asking anything.
 
     Each episode is resolved, its sources probed, then the best one handed
@@ -567,29 +675,33 @@ def download_episodes(
     A failed episode never stops the batch. ``resolve_players(episode)``
     returns the episode's embed players (provider specific).
 
-    With ``first_episode`` (absolute number of the season's episode 1) the
-    files are named ``<series> - S01E<absolute>``, as media servers expect.
-    Finished files are moved to the library folder when one is set.
+    Files are named as in :func:`episode_naming`. Finished files are moved
+    to the library folder when one is set (season subfolder included), then
+    Jellyfin is asked to scan (``refresh``, when configured).
+    ``interactive=False`` never asks anything (``autoflix --sync``).
+
+    Returns the episode titles ``{"done", "skipped", "failed", "moved"}``.
     """
-    done, skipped, failed = [], [], []
-    library = _library_series_dir(series_title)
+    done, skipped, failed, moved = [], [], [], []
+    library = _library_series_dir(
+        series_title, folder=library_folder, interactive=interactive
+    )
 
     for index, episode in enumerate(episodes, 1):
         print_divider()
-        print_info(f"[{index}/{len(episodes)}] [cyan]{episode.title}[/cyan]")
-        number = parse_number(episode.title)
-        if first_episode and number:
-            title = f"{series_title} - S01E{first_episode + number - 1:02d}"
-        else:
-            title = f"{series_title} - {season_title} - {episode.title}"
+        print_info(f"[{index}/{len(episodes)}] [cyan]{escape(episode.title)}[/cyan]")
+        subdir, title = episode_naming(
+            series_title, season_title, episode.title, first_episode, season_number
+        )
 
         target = download_path(title)
-        in_library = library and os.path.join(library, os.path.basename(target))
+        dest_dir = library and _season_dir(library, subdir)
+        in_library = dest_dir and os.path.join(dest_dir, os.path.basename(target))
         existing = next(
             (p for p in (target, in_library) if p and os.path.exists(p)), None
         )
         if existing:
-            print_warning(f"Already downloaded, skipping: {existing}")
+            print_warning(f"Already downloaded, skipping: {escape(existing)}")
             skipped.append(episode.title)
             continue
 
@@ -615,11 +727,11 @@ def download_episodes(
                     break
                 print_warning("Trying the next source...")
         except Exception as e:
-            print_warning(f"Error on {episode.title}: {e}")
+            print_warning(f"Error on {escape(episode.title)}: {e}")
             ok = False
 
-        if ok and library:
-            _move_to_library(target, library)
+        if ok and dest_dir and _move_to_library(target, dest_dir):
+            moved.append(episode.title)
         (done if ok else failed).append(episode.title)
 
     print_divider()
@@ -627,4 +739,7 @@ def download_episodes(
     if skipped:
         print_warning(f"Skipped (already there): {len(skipped)}")
     if failed:
-        print_warning(f"Failed: {len(failed)} ({', '.join(failed)})")
+        print_warning(f"Failed: {len(failed)} ({escape(', '.join(failed))})")
+    if moved and refresh:
+        jellyfin.refresh_library()
+    return {"done": done, "skipped": skipped, "failed": failed, "moved": moved}
